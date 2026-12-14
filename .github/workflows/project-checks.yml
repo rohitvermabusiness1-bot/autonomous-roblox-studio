@@ -1,0 +1,67 @@
+name: Project checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-project:
+    name: Validate project structure and guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate required project files and operating rules
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          required_files = [
+              "README.md",
+              "docs/architecture.md",
+              "docs/roadmap.md",
+              "templates/episode-brief.md",
+              "templates/production-checklist.md",
+              "episodes/README.md",
+              "ops/README.md",
+          ]
+
+          missing = [name for name in required_files if not Path(name).is_file()]
+          if missing:
+              print("FAIL: missing required project files:")
+              for name in missing:
+                  print(f" - {name}")
+              sys.exit(1)
+
+          readme = Path("README.md").read_text(encoding="utf-8").lower()
+          architecture = Path("docs/architecture.md").read_text(encoding="utf-8").lower()
+
+          checks = {
+              "₹0 budget rule in README": "₹0/month" in readme,
+              "private repository rule in README": "keep this repository private" in readme,
+              "owner approval rule in README": "publishing requires owner approval" in readme,
+              "remote Windows execution gate in architecture": "remote windows environment" in architecture,
+              "paid/trial cost gate in architecture": "only free is eligible" in architecture,
+          }
+
+          failed = [label for label, passed in checks.items() if not passed]
+          for label, passed in checks.items():
+              print(f"{'PASS' if passed else 'FAIL'}: {label}")
+
+          if failed:
+              sys.exit(1)
+
+          print("PASS: project structure and core operating guardrails are present.")
+          PY
